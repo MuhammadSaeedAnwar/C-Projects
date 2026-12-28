@@ -1,0 +1,44 @@
+name: CI
+'on':
+  push:
+    branches:
+    - main
+  pull_request: {}
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  game:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        persist-credentials: false
+    - name: Lint Markdown
+      run: |
+        npx --yes markdownlint-cli@0.44.0 README.md --disable MD013 MD033 MD041 MD024 MD040 MD034 MD031 MD032 MD022 MD026 MD036 MD012 MD009 MD047
+    - name: Reject executable artifacts and compile C++17
+      run: |
+        if git ls-files | grep -Ei '[.](exe|dll|o|so)$'; then exit 1; fi
+        g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror tictactoe.cpp -o tictactoe
+    - name: Exercise wins, draw, input validation and EOF
+      run: |
+        python3 - <<'PY'
+        import subprocess
+        def play(moves):
+            return subprocess.run(['./tictactoe'], input=moves, text=True,
+                                  capture_output=True, timeout=5)
+        for moves, result in [('14253','X wins'),('12437','X wins'),('123548','O wins'),('123546879','Draw')]:
+            game = play('\n'.join(moves))
+            assert game.returncode == 0 and game.stdout.endswith(result+'\n'), game.stdout
+        game = play('0\nx\n10\n1\n1\n4\n2\n5\n3\n')
+        assert game.stdout.count('Invalid move') == 4 and game.stdout.endswith('X wins\n')
+        assert play('').returncode != 0
+        PY
